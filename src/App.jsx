@@ -17,6 +17,7 @@ import { ColorPalettePicker } from "./components/ColorPalettePicker.jsx";
 import { BackButtonExitHandler } from "./components/BackButtonExitHandler.jsx";
 import { Toast, useToast } from "./components/Toast.jsx";
 import { AdminMotivationalManager } from "./components/AdminMotivationalManager.jsx";
+import { WorkoutTemplateLibrary } from "./components/WorkoutTemplateLibrary.jsx";
 import { ExerciseImageManager } from "./components/ExerciseImageManager.jsx";
 import { ProgressTracker } from "./components/ProgressTracker.jsx";
 import { PhotoComparator } from "./components/PhotoComparator.jsx";
@@ -25,6 +26,7 @@ import { COLOR_PALETTES, getPaletteById } from "./utils/colorPalettes.js";
 import { parseWorkoutLogDate as parseDateLog, toLocalDateKey, buildMonthCalendarDays, getWeeklyGoalProgress, getTrainingDateKeys, recordTrainingDay } from "./utils/workoutCalendar.js";
 import { appendExerciseToWorkoutDay, removeExerciseFromWorkoutDay, setExerciseSuperset } from "./utils/workoutExercises.js";
 import { getLatestWeightProgress } from "./utils/workoutProgress.js";
+import { cloneWorkoutDays } from "./utils/workoutTemplates.js";
 import html2pdf from "html2pdf.js/dist/html2pdf.bundle.min.js";
 // Importaciones de Firebase
 import { initializeApp } from "firebase/app";
@@ -47,7 +49,7 @@ import {
   PlayCircle, Calculator, Brain, Loader2, LogOut, Key, CheckCircle2, Sparkles,
   Camera, Eye, Download, TrendingDown, Scale, Image, RefreshCw, Database,
   Swords, Target, Shield, Bike, Footprints, Mountain, Timer, Activity,
-  HeartPulse, GripVertical, Search, CalendarDays, LayoutGrid, List
+  HeartPulse, GripVertical, Search, CalendarDays, LayoutGrid, List, BookOpen
 } from "lucide-react";
 
 // Iconos predefinidos para días de entrenamiento (admin puede elegir)
@@ -1205,6 +1207,7 @@ export default function App() {
   showErrorRef.current = showError;
 
   const [activeTab, setActiveTab] = useState("home");
+  const [activeAdminNav, setActiveAdminNav] = useState('panel');
   const [currentClientId, setCurrentClientId] = useState(null);
   const [selectedDay, setSelectedDay] = useState(null);
   const [sessionStart, setSessionStart] = useState(() => {
@@ -1238,6 +1241,8 @@ export default function App() {
   const [adminClientEditorView, setAdminClientEditorView] = useState('routine');
   const [showAddClientModal, setShowAddClientModal] = useState(false);
   const [newClient, setNewClient] = useState({ name: "", username: "", password: "", sourceTemplate: "", questionnaireRequired: true });
+  const [showWorkoutTemplateLibrary, setShowWorkoutTemplateLibrary] = useState(false);
+  const [templateLibraryClientId, setTemplateLibraryClientId] = useState('');
   const [registerMode, setRegisterMode] = useState(false);
   const [registerWantQuestionnaireNow, setRegisterWantQuestionnaireNow] = useState(true);
   const [registerStep, setRegisterStep] = useState("form");
@@ -1316,6 +1321,11 @@ export default function App() {
   };
 
   const selectedClientSummary = editingClientId && db[editingClientId] ? getClientSummary(db[editingClientId]) : null;
+  const workoutTemplates = useMemo(() => {
+    if (Array.isArray(db[loggedInUser]?.templates)) return db[loggedInUser].templates;
+    if (Array.isArray(db.entrenador?.templates)) return db.entrenador.templates;
+    return INITIAL_DB.entrenador.templates;
+  }, [db, loggedInUser]);
 
   const handleClientSelect = (id) => {
     const client = db[id];
@@ -2734,6 +2744,25 @@ Reglas:
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const navigateAdminToClients = (filter = 'all', scrollToList = true) => {
+    setActiveAdminNav(filter === 'exercise-feedback' ? 'feedback' : filter === 'attention' ? 'pending' : scrollToList ? 'clients' : 'panel');
+    setClientDetailOnly(false);
+    setIsEditingClientRoutine(false);
+    setEditingClientId(null);
+    setEditingDayId(null);
+    setCurrentClientId(loggedInUser);
+    setAdminClientDashboardView('summary');
+    setAdminClientEditorView('routine');
+    setClientSearchQuery('');
+    setClientFollowUpFilter(filter);
+    navigateTo('home');
+    if (scrollToList) {
+      window.setTimeout(() => {
+        document.getElementById('admin-client-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 50);
+    }
+  };
+
   const updateImageHook = useCallback(async (_dayId, exName, imageData) => {
     if (!isFirebaseAdmin || !db_cloud || !firebaseStorage) {
       throw new Error('Solo el administrador puede actualizar imágenes compartidas.');
@@ -2925,6 +2954,76 @@ Reglas:
     input.click();
   }, [updateUserInCloud, showError]);
 
+  const saveWorkoutTemplate = template => {
+    if (!isFirebaseAdmin || !loggedInUser) {
+      showError('Solo el entrenador puede guardar plantillas.');
+      return;
+    }
+    const name = sanitizeInput(String(template.name || ''), 70).trim();
+    if (!name || !Array.isArray(template.days) || template.days.length === 0) {
+      showError('La plantilla necesita un nombre y al menos un día de entrenamiento.');
+      return;
+    }
+
+    const savedTemplate = {
+      ...template,
+      id: sanitizeInput(String(template.id || `tmpl_${Date.now()}`), 100),
+      name,
+      objective: sanitizeInput(String(template.objective || ''), 80),
+      trainingPlace: sanitizeInput(String(template.trainingPlace || ''), 60),
+      equipment: sanitizeInput(String(template.equipment || ''), 120),
+      days: structuredClone(template.days),
+      updatedAt: new Date().toISOString(),
+    };
+    updateUserInCloud(loggedInUser, user => ({
+      ...user,
+      templates: [
+        ...(Array.isArray(user.templates) ? user.templates : workoutTemplates)
+          .filter(item => item.id !== savedTemplate.id),
+        savedTemplate,
+      ],
+    }));
+    showSuccess('Plantilla guardada correctamente.');
+  };
+
+  const deleteWorkoutTemplate = templateId => {
+    if (!isFirebaseAdmin || !loggedInUser) {
+      showError('Solo el entrenador puede eliminar plantillas.');
+      return;
+    }
+    updateUserInCloud(loggedInUser, user => ({
+      ...user,
+      templates: (Array.isArray(user.templates) ? user.templates : workoutTemplates)
+        .filter(template => template.id !== templateId),
+    }));
+    showSuccess('Plantilla eliminada. Las rutinas ya asignadas no cambian.');
+  };
+
+  const assignWorkoutTemplate = (clientId, template, mode) => {
+    if (!isFirebaseAdmin || !db[clientId] || !Array.isArray(template?.days) || template.days.length === 0) {
+      showError('No se pudo asignar la plantilla. Revisa el cliente y la plantilla seleccionados.');
+      return;
+    }
+
+    const copiedDays = cloneWorkoutDays(template.days);
+    updateUserInCloud(clientId, user => {
+      const currentDays = Array.isArray(user.workoutData?.days) ? user.workoutData.days : [];
+      const days = mode === 'append' ? [...currentDays, ...copiedDays] : copiedDays;
+      return { ...user, workoutData: { ...user.workoutData, days } };
+    });
+    setShowWorkoutTemplateLibrary(false);
+    setActiveAdminNav('clients');
+    setEditingClientId(clientId);
+    setCurrentClientId(clientId);
+    setIsEditingClientRoutine(true);
+    setClientDetailOnly(true);
+    setAdminClientDashboardView('routine');
+    setAdminClientEditorView('routine');
+    setEditingDayId(null);
+    navigateTo('home');
+    showSuccess(mode === 'append' ? 'Días añadidos a la rutina del cliente.' : 'Rutina reemplazada desde la plantilla.');
+  };
+
   const runCreateProfile = async () => {
     if (isCreatingProfile) return;
     const isSelfRegistration = registerMode;
@@ -2956,10 +3055,15 @@ Reglas:
     setRegisterError("");
     setIsCreatingProfile(true);
     let sourceDays = [];
-    if (!registerMode && newClient.sourceTemplate.startsWith("tmpl_")) {
-      sourceDays = (db.entrenador?.templates || []).find(t => t.id === newClient.sourceTemplate.replace("tmpl_", ""))?.days || [];
-    } else if (!registerMode && newClient.sourceTemplate.startsWith("client_")) {
-      sourceDays = db[newClient.sourceTemplate.replace("client_", "")]?.workoutData?.days || [];
+    if (!registerMode && newClient.sourceTemplate.startsWith('template:')) {
+      sourceDays = workoutTemplates.find(template => template.id === newClient.sourceTemplate.slice('template:'.length))?.days || [];
+    } else if (!registerMode && newClient.sourceTemplate.startsWith('client:')) {
+      sourceDays = db[newClient.sourceTemplate.slice('client:'.length)]?.workoutData?.days || [];
+    } else if (!registerMode && newClient.sourceTemplate.startsWith('tmpl_')) {
+      const legacyId = newClient.sourceTemplate.replace(/^tmpl_/, '');
+      sourceDays = workoutTemplates.find(template => template.id === legacyId || template.id === newClient.sourceTemplate)?.days || [];
+    } else if (!registerMode && newClient.sourceTemplate.startsWith('client_')) {
+      sourceDays = db[newClient.sourceTemplate.replace(/^client_/, '')]?.workoutData?.days || [];
     }
     try {
       const newUserData = {
@@ -3465,9 +3569,22 @@ Reglas:
                     <button onClick={toggleUserCreation} disabled={!registrationConfigLoaded || isSyncing} className={`flex h-10 w-full min-w-0 items-center justify-center rounded-lg px-1.5 text-center text-[8px] font-black uppercase leading-tight active:scale-95 disabled:opacity-50 ${allowUserCreation ? 'border border-amber-500/20 bg-zinc-800 text-amber-300' : 'border border-amber-500/20 bg-amber-500 text-black'}`}>
                       {!registrationConfigLoaded ? 'Comprobando...' : allowUserCreation ? 'Desactivar creación' : 'Activar creación'}
                     </button>
-                    <button onClick={() => { setRegisterMode(false); setShowAddClientModal(true); }} disabled={!registrationConfigLoaded || isSyncing} className="flex h-10 w-full min-w-0 items-center justify-center gap-1 rounded-lg bg-amber-500 px-1.5 text-center text-[8px] font-black uppercase leading-tight text-black active:scale-95 disabled:opacity-50"><Plus size={12} className="shrink-0"/> Nuevo</button>
+                    <button onClick={() => { setRegisterMode(false); setNewClient(current => ({ ...current, sourceTemplate: '' })); setShowAddClientModal(true); }} disabled={!registrationConfigLoaded || isSyncing} className="flex h-10 w-full min-w-0 items-center justify-center gap-1 rounded-lg bg-amber-500 px-1.5 text-center text-[8px] font-black uppercase leading-tight text-black active:scale-95 disabled:opacity-50"><Plus size={12} className="shrink-0"/> Nuevo</button>
                   </div>
                   </div>
+                )}
+                {!clientDetailOnly && (
+                  <button
+                    type="button"
+                    onClick={() => { setTemplateLibraryClientId(editingClientId || ''); setShowWorkoutTemplateLibrary(true); }}
+                    className="flex w-full items-center justify-between rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-4 py-3 text-left hover:border-amber-500/40"
+                  >
+                    <span>
+                      <span className="block text-[9px] font-black uppercase text-amber-300">Biblioteca de plantillas</span>
+                      <span className="mt-1 block text-[8px] text-zinc-500">Gestiona, recomienda y asigna rutinas con vista previa</span>
+                    </span>
+                    <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[8px] font-black text-amber-200">{workoutTemplates.length}</span>
+                  </button>
                 )}
                 {!clientDetailOnly && (
                   <div className="space-y-4">
@@ -3649,6 +3766,17 @@ Reglas:
                     )}
                     {adminClientDashboardView === 'routine' && (
                       <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => { setTemplateLibraryClientId(editingClientId); setShowWorkoutTemplateLibrary(true); }}
+                          className="flex w-full items-center justify-between rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3 py-3 text-left hover:border-amber-500/40"
+                        >
+                          <span>
+                            <span className="block text-[9px] font-black uppercase text-amber-300">Aplicar plantilla</span>
+                            <span className="mt-1 block text-[8px] text-zinc-500">Sugerencias según el cuestionario de este cliente</span>
+                          </span>
+                          <BookOpen size={15} className="text-amber-300" />
+                        </button>
                         {(Array.isArray(db[editingClientId].workoutData?.days) ? db[editingClientId].workoutData.days : []).map((day, index) => (
                           <button
                             key={day.id ?? index}
@@ -4722,12 +4850,44 @@ Reglas:
 
       </div>
 
-      <nav className="fixed bottom-14 left-1/2 -translate-x-1/2 backdrop-blur-md border px-6 py-5 rounded-[2.5rem] shadow-2xl flex items-center gap-6 z-50" style={palette ? { backgroundColor: `${palette.card}ee`, borderColor: `${palette.accent}20` } : isAdminMode ? { backgroundColor: '#18181bee', borderColor: '#27272a' } : { backgroundColor: '#ffffffee', borderColor: '#f3f4f6' }}>
-        <button onClick={() => navigateTo("home")} className={`transition-all flex flex-col items-center gap-0.5 ${activeTab === 'home' ? 'scale-125' : ''}`} style={activeTab === "home" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><User size={22} /><span className="text-[8px] font-bold leading-none">Home</span></button>
-        <button onClick={() => { if(selectedDay) navigateTo("day", selectedDay); else if(validDays.length>0) navigateTo("day", validDays[0]); }} className={`transition-all flex flex-col items-center gap-0.5 ${activeTab === 'day' ? 'scale-125' : ''}`} style={activeTab === "day" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><Dumbbell size={22} /><span className="text-[8px] font-bold leading-none">Rutina</span></button>
-        <button onClick={() => navigateTo("stats")} className={`transition-all flex flex-col items-center gap-0.5 ${activeTab === 'stats' ? 'scale-125' : ''}`} style={activeTab === "stats" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><TrendingUp size={22} /><span className="text-[8px] font-bold leading-none">Stats</span></button>
-        <button onClick={() => navigateTo("progress")} className={`transition-all flex flex-col items-center gap-0.5 ${activeTab === 'progress' ? 'scale-125' : ''}`} style={activeTab === "progress" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><Scale size={22} /><span className="text-[8px] font-bold leading-none">Cuerpo</span></button>
-        <button onClick={() => navigateTo("journal")} className={`transition-all flex flex-col items-center gap-0.5 ${activeTab === 'journal' ? 'scale-125' : ''}`} style={activeTab === "journal" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><Heart size={22} /><span className="text-[8px] font-bold leading-none">Diario</span></button>
+      <nav aria-label={isAdminMode && isFirebaseAdmin ? 'Navegación del entrenador' : 'Navegación principal'} className="fixed bottom-14 left-1/2 -translate-x-1/2 backdrop-blur-md border px-5 py-4 rounded-[2.5rem] shadow-2xl flex items-center gap-5 z-50" style={palette ? { backgroundColor: `${palette.card}ee`, borderColor: `${palette.accent}20` } : isAdminMode ? { backgroundColor: '#18181bee', borderColor: '#27272a' } : { backgroundColor: '#ffffffee', borderColor: '#f3f4f6' }}>
+        {isAdminMode && isFirebaseAdmin ? (
+          <>
+            <button type="button" aria-current={activeAdminNav === 'panel' ? 'page' : undefined} onClick={() => navigateAdminToClients('all', false)} className={`flex flex-col items-center gap-0.5 transition-all ${activeAdminNav === 'panel' ? 'scale-110 text-amber-400' : 'text-zinc-500'}`}>
+              <LayoutDashboard size={21} /><span className="text-[8px] font-bold leading-none">Panel</span>
+            </button>
+            <button type="button" aria-current={activeAdminNav === 'clients' ? 'page' : undefined} onClick={() => navigateAdminToClients('all')} className={`flex flex-col items-center gap-0.5 transition-all ${activeAdminNav === 'clients' ? 'scale-110 text-amber-400' : 'text-zinc-500'}`}>
+              <Users size={21} /><span className="text-[8px] font-bold leading-none">Clientes</span>
+            </button>
+            <button
+              type="button"
+              aria-current={activeAdminNav === 'templates' ? 'page' : undefined}
+              onClick={() => {
+                setActiveAdminNav('templates');
+                setTemplateLibraryClientId(editingClientId || '');
+                setShowWorkoutTemplateLibrary(true);
+                if (activeTab !== 'home') navigateTo('home');
+              }}
+              className={`flex flex-col items-center gap-0.5 transition-all ${activeAdminNav === 'templates' ? 'scale-110 text-amber-400' : 'text-zinc-500'}`}
+            >
+              <BookOpen size={21} /><span className="text-[8px] font-bold leading-none">Plantillas</span>
+            </button>
+            <button type="button" aria-current={activeAdminNav === 'feedback' ? 'page' : undefined} onClick={() => navigateAdminToClients('exercise-feedback')} className={`flex flex-col items-center gap-0.5 transition-all ${activeAdminNav === 'feedback' ? 'scale-110 text-amber-400' : 'text-zinc-500'}`}>
+              <MessageSquareHeart size={21} /><span className="text-[8px] font-bold leading-none">Opiniones</span>
+            </button>
+            <button type="button" aria-current={activeAdminNav === 'pending' ? 'page' : undefined} onClick={() => navigateAdminToClients('attention')} className={`flex flex-col items-center gap-0.5 transition-all ${activeAdminNav === 'pending' ? 'scale-110 text-amber-400' : 'text-zinc-500'}`}>
+              <CalendarDays size={21} /><span className="text-[8px] font-bold leading-none">Pendientes</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" onClick={() => navigateTo("home")} className={`transition-all flex flex-col items-center gap-0.5 ${activeTab === 'home' ? 'scale-125' : ''}`} style={activeTab === "home" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><User size={22} /><span className="text-[8px] font-bold leading-none">Home</span></button>
+            <button type="button" onClick={() => { if(selectedDay) navigateTo("day", selectedDay); else if(validDays.length>0) navigateTo("day", validDays[0]); }} disabled={!selectedDay && validDays.length === 0} className={`transition-all flex flex-col items-center gap-0.5 disabled:opacity-40 ${activeTab === 'day' ? 'scale-125' : ''}`} style={activeTab === "day" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><Dumbbell size={22} /><span className="text-[8px] font-bold leading-none">Rutina</span></button>
+            <button type="button" onClick={() => navigateTo("stats")} className={`transition-all flex flex-col items-center gap-0.5 ${activeTab === 'stats' ? 'scale-125' : ''}`} style={activeTab === "stats" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><TrendingUp size={22} /><span className="text-[8px] font-bold leading-none">Stats</span></button>
+            <button type="button" onClick={() => navigateTo("progress")} className={`transition-all flex flex-col items-center gap-0.5 ${activeTab === 'progress' ? 'scale-125' : ''}`} style={activeTab === "progress" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><Scale size={22} /><span className="text-[8px] font-bold leading-none">Cuerpo</span></button>
+            <button type="button" onClick={() => navigateTo("journal")} className={`transition-all flex flex-col items-center gap-0.5 ${activeTab === 'journal' ? 'scale-125' : ''}`} style={activeTab === "journal" ? { color: palette?.accent || '#f59e0b' } : { color: `${palette?.text || '#a1a1aa'}60` }}><Heart size={22} /><span className="text-[8px] font-bold leading-none">Diario</span></button>
+          </>
+        )}
       </nav>
 
       {/* --- MODALES --- */}
@@ -4913,9 +5073,24 @@ Reglas:
         </div>
       )}
 
+      {showWorkoutTemplateLibrary && isFirebaseAdmin && (
+        <WorkoutTemplateLibrary
+          templates={workoutTemplates}
+          clients={adminClientEntries}
+          initialClientId={templateLibraryClientId || editingClientId || ''}
+          onClose={() => {
+            setShowWorkoutTemplateLibrary(false);
+            setActiveAdminNav(editingClientId ? 'clients' : 'panel');
+          }}
+          onSave={saveWorkoutTemplate}
+          onDelete={deleteWorkoutTemplate}
+          onAssign={assignWorkoutTemplate}
+        />
+      )}
+
       {showAddClientModal && !registerMode && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/90 backdrop-blur-sm">
-           <div className="bg-zinc-900 border border-zinc-800 w-full max-w-sm rounded-[2rem] p-6 space-y-4 shadow-2xl">
+           <div className="bg-zinc-900 border border-zinc-800 w-full max-w-md rounded-[2rem] p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
               <h3 className="text-amber-500 font-black uppercase text-sm text-center">{registerMode ? 'Registrarse' : 'Nuevo Cliente'}</h3>
               {registerMode && registerStep === 'form' && (
                 <div className="rounded-[1.5rem] border border-amber-500/20 bg-gradient-to-br from-amber-500/10 to-white/5 p-4 space-y-3">
@@ -4933,6 +5108,44 @@ Reglas:
               <input type="text" placeholder="Usuario" className="w-full bg-zinc-800 p-4 rounded-xl text-xs text-white outline-none" value={newClient.username} onChange={e=>setNewClient({...newClient, username:e.target.value})} />
               <input type="password" placeholder="Contraseña" className="w-full bg-zinc-800 p-4 rounded-xl text-xs text-white outline-none" value={newClient.password} onChange={e=>setNewClient({...newClient, password:e.target.value})} />
               <input type="text" placeholder="Nombre completo" className="w-full bg-zinc-800 p-4 rounded-xl text-xs text-white outline-none" value={newClient.name} onChange={e=>setNewClient({...newClient, name:e.target.value})} />
+              {!registerMode && (
+                <div className="space-y-2 rounded-xl border border-zinc-800 bg-black/40 p-3">
+                  <label className="block text-[8px] font-black uppercase text-amber-300">
+                    Rutina inicial (opcional)
+                    <select value={newClient.sourceTemplate} onChange={event => setNewClient(current => ({ ...current, sourceTemplate: event.target.value }))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-xs font-medium normal-case text-white outline-none focus:border-amber-500">
+                      <option value="">Crear cliente sin rutina</option>
+                      <optgroup label="Biblioteca de plantillas">
+                        {workoutTemplates.map(template => (
+                          <option key={template.id} value={`template:${template.id}`}>
+                            {template.name} · {template.level ? ({ beginner: 'principiante', intermediate: 'intermedio', advanced: 'avanzado', all: 'todos' }[template.level] || '') : 'sin nivel'}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Copiar rutina de un cliente">
+                        {adminClientEntries.filter(({ profile }) => Array.isArray(profile.workoutData?.days) && profile.workoutData.days.length > 0).map(({ id, profile }) => (
+                          <option key={id} value={`client:${id}`}>{profile.name || id} · {profile.workoutData.days.length} días</option>
+                        ))}
+                      </optgroup>
+                    </select>
+                  </label>
+                  {newClient.sourceTemplate && (() => {
+                    const selectedDaysValue = newClient.sourceTemplate.startsWith('template:')
+                      ? workoutTemplates.find(template => template.id === newClient.sourceTemplate.slice('template:'.length))?.days || []
+                      : db[newClient.sourceTemplate.slice('client:'.length)]?.workoutData?.days || [];
+                    const selectedDays = Array.isArray(selectedDaysValue) ? selectedDaysValue : [];
+                    const exerciseCount = selectedDays.reduce((total, day) => total + (Array.isArray(day.exercises) ? day.exercises.length : 0), 0);
+                    return (
+                      <div className="rounded-lg border border-amber-500/15 bg-amber-500/[0.04] p-2.5">
+                        <p className="text-[8px] font-bold text-zinc-400">Vista previa: {selectedDays.length} días · {exerciseCount} ejercicios</p>
+                        <div className="mt-1 space-y-0.5">
+                          {selectedDays.map((day, index) => <p key={`${day.id ?? index}-${index}`} className="truncate text-[8px] text-zinc-500">• {day.title || `Día ${index + 1}`}</p>)}
+                        </div>
+                        <p className="mt-1 text-[8px] text-zinc-600">El perfil del cliente se recomienda después de completar su cuestionario.</p>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
               {!registerMode && (
                 <label className="flex items-center gap-2 text-xs font-bold text-zinc-400 cursor-pointer">
                   <input type="checkbox" checked={newClient.questionnaireRequired} onChange={e=>setNewClient({...newClient, questionnaireRequired: e.target.checked})} className="h-4 w-4 rounded border-zinc-700 bg-zinc-900 accent-amber-500" />

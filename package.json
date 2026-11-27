@@ -11,6 +11,7 @@
     "test:workout-progress": "node --test scripts/workoutProgress.test.js",
     "test:feedback": "node --test scripts/exerciseFeedback.test.js",
     "test:exercises": "node --test scripts/workoutExercises.test.js",
+    "test:templates": "node --test scripts/workoutTemplates.test.js",
     "preview": "vite preview",
     "cap:sync": "npx cap sync",
     "cap:open": "npx cap open android",

@@ -60,6 +60,7 @@ npm run test:exercises
 
 ### 💪 Training Features
 - **Workout Plans** - Create custom routines per client
+- **Workout Template Library** - Save, tag, filter, preview and assign reusable plans; recommendations use the client's questionnaire
 - **Exercise Library** - 50+ predefined exercises with form tips
 - **Progress Tracking** - Weight, reps, volume analytics
 - **Rest Timer** - Rest period management between sets
@@ -67,7 +68,7 @@ npm run test:exercises
 - **Session Timer** - Track workout duration
 
 ### 👥 User Management
-- **Admin Controls** - Manage clients and routines
+- **Admin Controls** - Role-specific floating navigation for the panel, clients, templates, feedback and pending follow-ups
 - **Follow-up dashboard** - Search/filter clients by pending questionnaire, inactivity and training activity
 - **Client Profiles** - Individual training plans
 - **Notes & Feedback** - Add exercise notes and tips
@@ -174,6 +175,7 @@ The required Firebase variables are validated before each production build.
 | `npm run test:calendar` | Test workout calendar behavior |
 | `npm run test:feedback` | Test exercise feedback validation |
 | `npm run test:exercises` | Test exercise add/remove behavior |
+| `npm run test:templates` | Test template recommendations and routine cloning |
 
 ---
 
