@@ -63,3 +63,12 @@ export const cloneWorkoutDays = (days, idBase = Math.floor(Date.now() * 1000 + M
     }))
     : []
 );
+
+export const getCopyableClientRoutines = (clients, targetClientId) => (
+  (Array.isArray(clients) ? clients : []).filter(client => (
+    client
+    && client.id !== targetClientId
+    && Array.isArray(client.profile?.workoutData?.days)
+    && client.profile.workoutData.days.length > 0
+  ))
+);

@@ -4,7 +4,7 @@ import {
   sanitizeInput, sanitizeUrl, safeJSONParse, escapeHtml 
 } from "./security/sanitization.js";
 import {
-  safeParseWeight, safeParseReps, safeParseSerries,
+  safeParseSerries,
   validateWorkoutLogData as validateLogAJV
 } from "./security/validationSchemas.js";
 import { AthlosSplashScreen } from "./components/SplashScreen.jsx";
@@ -18,14 +18,18 @@ import { BackButtonExitHandler } from "./components/BackButtonExitHandler.jsx";
 import { Toast, useToast } from "./components/Toast.jsx";
 import { AdminMotivationalManager } from "./components/AdminMotivationalManager.jsx";
 import { WorkoutTemplateLibrary } from "./components/WorkoutTemplateLibrary.jsx";
+import { ClientRoutineCopier } from "./components/ClientRoutineCopier.jsx";
 import { ExerciseImageManager } from "./components/ExerciseImageManager.jsx";
 import { ProgressTracker } from "./components/ProgressTracker.jsx";
+import { WorkoutAchievements } from "./components/WorkoutAchievements.jsx";
 import { PhotoComparator } from "./components/PhotoComparator.jsx";
 import { AdminExerciseFeedbackInbox, ClientExerciseFeedback } from "./components/ExerciseFeedback.jsx";
 import { COLOR_PALETTES, getPaletteById } from "./utils/colorPalettes.js";
 import { parseWorkoutLogDate as parseDateLog, toLocalDateKey, buildMonthCalendarDays, getWeeklyGoalProgress, getTrainingDateKeys, recordTrainingDay } from "./utils/workoutCalendar.js";
 import { appendExerciseToWorkoutDay, removeExerciseFromWorkoutDay, setExerciseSuperset } from "./utils/workoutExercises.js";
 import { getLatestWeightProgress } from "./utils/workoutProgress.js";
+import { parseWorkoutSetInput } from "./utils/workoutLogInput.js";
+import { getWorkoutAchievementAtCount } from "./utils/workoutAchievements.js";
 import { cloneWorkoutDays } from "./utils/workoutTemplates.js";
 import html2pdf from "html2pdf.js/dist/html2pdf.bundle.min.js";
 // Importaciones de Firebase
@@ -1035,10 +1039,8 @@ const ExerciseCard = memo(({ ex, workoutLogs, onAddLog, onUpdateLog, onDeleteLog
   const weightToCalc = parseFloat(localW) || suggestedWeight || 0;
 
   const handleAdd = () => {
-    // Solución del Botón Mágico '+'
-    const weightToUse = localW !== "" ? localW : (suggestedWeight || (logs.length > 0 ? logs[0].weight : 10)); 
-    const repsToUse = localR !== "" ? localR : (targetRepsCalc || 10);
-    onAddLog(safeName, weightToUse, repsToUse, { rir: localRir, restSeconds: Number(localRest) || 0 });
+    const recorded = onAddLog(safeName, localW, localR, { rir: localRir, restSeconds: Number(localRest) || 0 });
+    if (recorded === false) return;
     if (Number(localRest) > 0) onStartTimer(Number(localRest));
     setLocalW(""); 
     setLocalR(""); 
@@ -1094,7 +1096,7 @@ const ExerciseCard = memo(({ ex, workoutLogs, onAddLog, onUpdateLog, onDeleteLog
                     <input aria-label="Peso de la serie" type="number" value={editLogValues.weight} onChange={event => setEditLogValues(prev => ({ ...prev, weight: event.target.value }))} className="min-w-0 rounded bg-zinc-900 px-2 py-1 text-xs text-white" />
                     <input aria-label="Repeticiones de la serie" type="number" value={editLogValues.reps} onChange={event => setEditLogValues(prev => ({ ...prev, reps: event.target.value }))} className="min-w-0 rounded bg-zinc-900 px-2 py-1 text-xs text-white" />
                     <input aria-label="RIR de la serie" type="number" min="0" max="10" placeholder="RIR" value={editLogValues.rir} onChange={event => setEditLogValues(prev => ({ ...prev, rir: event.target.value }))} className="min-w-0 rounded bg-zinc-900 px-2 py-1 text-xs text-white" />
-                    <button aria-label="Guardar cambios" onClick={() => { onUpdateLog(safeName, l.id, editLogValues); setEditingLogId(null); }} className="text-emerald-400"><CheckCircle2 size={14}/></button>
+                    <button aria-label="Guardar cambios" onClick={() => { if (onUpdateLog(safeName, l.id, editLogValues) !== false) setEditingLogId(null); }} className="text-emerald-400"><CheckCircle2 size={14}/></button>
                     <button aria-label="Cancelar edición" onClick={() => setEditingLogId(null)} className="text-zinc-400"><X size={14}/></button>
                   </div>
                 ) : (
@@ -1146,10 +1148,10 @@ const ExerciseCard = memo(({ ex, workoutLogs, onAddLog, onUpdateLog, onDeleteLog
           </div>
 
           <div className="flex gap-2 mt-6">
-            <input type="number" placeholder={suggestedWeight > 0 ? `${suggestedWeight}kg` : logs.length > 0 ? `${logs[0].weight}kg` : "Kg..."} className={`flex-1 min-w-0 border rounded-xl p-3 text-sm font-bold outline-none ${isAdmin ? "bg-zinc-800 border-zinc-700 text-white placeholder:text-zinc-500" : p ? "" : "bg-white border-gray-200 text-gray-900 placeholder:text-gray-400"}`} style={p ? { backgroundColor: secondaryBg, borderColor: `${textHex}20`, color: textHex } : undefined} onKeyDown={(e) => e.key === 'Enter' && handleAdd()} value={localW} onChange={e => setLocalW(e.target.value)} />
-            <input type="number" placeholder={logs.length > 0 ? String(logs[0].reps) : "Reps"} className={`w-16 shrink-0 border rounded-xl p-3 text-sm font-bold text-center outline-none ${isAdmin ? "bg-zinc-800 border-zinc-700 text-white placeholder:text-zinc-500" : p ? "" : "bg-white border-gray-200 text-gray-900 placeholder:text-gray-400"}`} style={p ? { backgroundColor: secondaryBg, borderColor: `${textHex}20`, color: textHex } : undefined} onKeyDown={(e) => e.key === 'Enter' && handleAdd()} value={localR} onChange={e => setLocalR(e.target.value)} />
-            <button onClick={() => setShowCalc(!showCalc)} className={`px-3 shrink-0 rounded-xl transition-all shadow-md border ${isAdmin ? (showCalc ? "bg-amber-500 text-black border-amber-500" : "bg-zinc-800 text-zinc-400 border-zinc-700") : p ? "" : (showCalc ? "bg-blue-500 text-white border-blue-500" : "bg-white text-gray-400 border-gray-200")}`} style={p ? (showCalc ? { backgroundColor: accentHex, color: p.dark, borderColor: accentHex } : { backgroundColor: secondaryBg, color: subtextHex, borderColor: `${textHex}20` }) : undefined}><Calculator size={20}/></button>
-            <button onClick={handleAdd} className={`px-4 shrink-0 rounded-xl transition-all active:scale-95 shadow-md ${isAdmin ? "bg-amber-500 text-black" : p ? "" : "bg-gray-900 text-white"}`} style={p ? { backgroundColor: accentHex, color: p.dark } : undefined}><PlusCircle size={20}/></button>
+            <input aria-label="Peso de la nueva serie en kilogramos" type="number" min="0" max="500" step="any" placeholder="Kg..." className={`flex-1 min-w-0 border rounded-xl p-3 text-sm font-bold outline-none ${isAdmin ? "bg-zinc-800 border-zinc-700 text-white placeholder:text-zinc-500" : p ? "" : "bg-white border-gray-200 text-gray-900 placeholder:text-gray-400"}`} style={p ? { backgroundColor: secondaryBg, borderColor: `${textHex}20`, color: textHex } : undefined} onKeyDown={(e) => e.key === 'Enter' && handleAdd()} value={localW} onChange={e => setLocalW(e.target.value)} />
+            <input aria-label="Repeticiones de la nueva serie" type="number" min="1" max="100" step="1" placeholder="Reps" className={`w-16 shrink-0 border rounded-xl p-3 text-sm font-bold text-center outline-none ${isAdmin ? "bg-zinc-800 border-zinc-700 text-white placeholder:text-zinc-500" : p ? "" : "bg-white border-gray-200 text-gray-900 placeholder:text-gray-400"}`} style={p ? { backgroundColor: secondaryBg, borderColor: `${textHex}20`, color: textHex } : undefined} onKeyDown={(e) => e.key === 'Enter' && handleAdd()} value={localR} onChange={e => setLocalR(e.target.value)} />
+            <button aria-label="Abrir calculadora de discos" aria-expanded={showCalc} onClick={() => setShowCalc(!showCalc)} className={`px-3 shrink-0 rounded-xl transition-all shadow-md border ${isAdmin ? (showCalc ? "bg-amber-500 text-black border-amber-500" : "bg-zinc-800 text-zinc-400 border-zinc-700") : p ? "" : (showCalc ? "bg-blue-500 text-white border-blue-500" : "bg-white text-gray-400 border-gray-200")}`} style={p ? (showCalc ? { backgroundColor: accentHex, color: p.dark, borderColor: accentHex } : { backgroundColor: secondaryBg, color: subtextHex, borderColor: `${textHex}20` }) : undefined}><Calculator size={20}/></button>
+            <button aria-label="Registrar serie" onClick={handleAdd} className={`px-4 shrink-0 rounded-xl transition-all active:scale-95 shadow-md ${isAdmin ? "bg-amber-500 text-black" : p ? "" : "bg-gray-900 text-white"}`} style={p ? { backgroundColor: accentHex, color: p.dark } : undefined}><PlusCircle size={20}/></button>
           </div>
           <div className="grid grid-cols-2 gap-2 mt-2">
             <label className="text-[8px] font-bold uppercase text-zinc-500">RIR (reps en reserva)
@@ -1205,6 +1207,7 @@ export default function App() {
   const { toasts, showSuccess, showError } = useToast();
   const showErrorRef = useRef(showError);
   showErrorRef.current = showError;
+  const rewardedTrainingDaysRef = useRef(new Set());
 
   const [activeTab, setActiveTab] = useState("home");
   const [activeAdminNav, setActiveAdminNav] = useState('panel');
@@ -1479,7 +1482,7 @@ export default function App() {
       const cloned = structuredClone(current);
       let next = modifierFn(cloned);
       const routineChanged = JSON.stringify(current.workoutData) !== JSON.stringify(next.workoutData);
-      if (routineChanged && isFirebaseAdminRef.current && userId !== loggedInUserRef.current && Array.isArray(current.workoutData?.days)) {
+      if (routineChanged && isFirebaseAdminRef.current && userId !== loggedInUserRef.current && Array.isArray(current.workoutData?.days) && current.workoutData.days.length > 0) {
         const previousVersion = {
           id: Date.now(),
           savedAt: new Date().toISOString(),
@@ -2401,21 +2404,25 @@ export default function App() {
   };
 
   const addLogRecord = useCallback((exName, weight, reps, metadata = {}) => {
-    // 🔐 VALIDATE input before storing
-    const validatedWeight = safeParseWeight(weight);
-    const validatedReps = safeParseReps(reps);
-    
-    if (validatedWeight === 0 && validatedReps === 0) {
-      showError("Peso o reps inválidos");
-      return;
+    const parsedSet = parseWorkoutSetInput(weight, reps);
+    if (!parsedSet) {
+      showError('Introduce un peso y unas repeticiones válidos.');
+      return false;
     }
+    const { weight: validatedWeight, reps: validatedReps } = parsedSet;
     
     const dateStr = formatDateLog();
+    const sessionDayKey = toLocalDateKey(parseDateLog(dateStr));
+    const existingTrainingDates = getTrainingDateKeys(db[currentClientId]?.logs, db[currentClientId]?.trainingDaysHistory);
+    const rewardKey = `${currentClientId}:${sessionDayKey}`;
+    const isNewTrainingDay = !isFirebaseAdmin
+      && !existingTrainingDates.has(sessionDayKey)
+      && !rewardedTrainingDaysRef.current.has(rewardKey);
     const rir = metadata.rir === '' || metadata.rir === undefined ? null : Number(metadata.rir);
     const restSeconds = Number(metadata.restSeconds) || 0;
     if ((rir !== null && (!Number.isInteger(rir) || rir < 0 || rir > 10)) || restSeconds < 0 || restSeconds > 600) {
       showError('RIR o descanso no válido');
-      return;
+      return false;
     }
     const logEntry = { weight: validatedWeight, reps: validatedReps, date: dateStr, id: Date.now(), rir, restSeconds };
     
@@ -2424,12 +2431,11 @@ export default function App() {
     if (!validation.valid) {
       warn("⚠️ Log validation failed:", validation.errors);
       showError("Datos inválidos");
-      return;
+      return false;
     }
     
     updateUserInCloud(currentClientId, (u) => {
       const logs = u.logs || {};
-      const sessionDayKey = toLocalDateKey(parseDateLog(dateStr));
       return {
         ...u,
         lastActivityAt: new Date().toISOString(),
@@ -2437,17 +2443,28 @@ export default function App() {
         logs: { ...logs, [sanitizeInput(exName)]: [logEntry, ...(Array.isArray(logs[exName]) ? logs[exName] : [])].slice(0, MAX_LOG_ENTRIES) }
       };
     });
-    showSuccess("Serie registrada");
-  }, [currentClientId, updateUserInCloud]);
+    if (isNewTrainingDay) {
+      rewardedTrainingDaysRef.current.add(rewardKey);
+      const completedDays = existingTrainingDates.size + 1;
+      const achievement = getWorkoutAchievementAtCount(completedDays);
+      const dayLabel = completedDays === 1 ? 'día entrenado' : 'días entrenados';
+      showSuccess(achievement
+        ? `¡Medalla desbloqueada: ${achievement.title}! ${completedDays} ${dayLabel}.`
+        : `¡Medalla del día! Ya llevas ${completedDays} ${dayLabel}.`);
+    } else {
+      showSuccess("Serie registrada");
+    }
+    return true;
+  }, [currentClientId, db, isFirebaseAdmin, updateUserInCloud, showError, showSuccess]);
 
   const updateLogRecord = useCallback((exName, logId, values) => {
-    const weight = safeParseWeight(values.weight);
-    const reps = safeParseReps(values.reps);
+    const parsedSet = parseWorkoutSetInput(values.weight, values.reps);
     const rir = values.rir === '' ? null : Number(values.rir);
-    if ((!weight && !reps) || (rir !== null && (!Number.isInteger(rir) || rir < 0 || rir > 10))) {
+    if (!parsedSet || (rir !== null && (!Number.isInteger(rir) || rir < 0 || rir > 10))) {
       showError('Peso, repeticiones o RIR no válidos');
-      return;
+      return false;
     }
+    const { weight, reps } = parsedSet;
     updateUserInCloud(currentClientId, user => ({
       ...user,
       logs: {
@@ -2458,9 +2475,13 @@ export default function App() {
       }
     }));
     showSuccess('Serie actualizada');
+    return true;
   }, [currentClientId, updateUserInCloud, showError, showSuccess]);
 
-  const deleteLogRecord = useCallback((exName, logId) => updateUserInCloud(currentClientId, u => ({ ...u, logs: { ...u.logs, [exName]: (Array.isArray(u.logs?.[exName]) ? u.logs[exName] : []).filter(l => l.id !== logId) } })), [currentClientId, updateUserInCloud]);
+  const deleteLogRecord = useCallback((exName, logId) => {
+    updateUserInCloud(currentClientId, u => ({ ...u, logs: { ...u.logs, [exName]: (Array.isArray(u.logs?.[exName]) ? u.logs[exName] : []).filter(l => l.id !== logId) } }));
+    showSuccess('Serie eliminada');
+  }, [currentClientId, updateUserInCloud, showSuccess]);
   
   const addExerciseNote = useCallback((exName, noteText) => {
     const dateStr = formatDateLog();
@@ -2521,11 +2542,16 @@ export default function App() {
   };
   
   const addNoteRecord = () => {
-    if (!noteText || !noteText.trim()) return;
+    if (!noteText || !noteText.trim()) {
+      showError('Escribe una nota antes de guardarla.');
+      return;
+    }
     
-    // 🔐 Sanitize and validate note
     const sanitized = sanitizeInput(noteText, 500);
-    if (!sanitized.trim()) return;
+    if (!sanitized.trim()) {
+      showError('La nota no contiene texto válido.');
+      return;
+    }
     
     const dateStr = formatDateLog();
     const noteEntry = { text: sanitized, date: dateStr, id: Date.now() };
@@ -2536,6 +2562,7 @@ export default function App() {
       notes: [noteEntry, ...(Array.isArray(u.notes) ? u.notes : [])].slice(0, 50) 
     }));
     setNoteText("");
+    showSuccess('Nota guardada');
   };
 
   const handleAiCoachReply = async (noteId, text) => {
@@ -3024,6 +3051,32 @@ Reglas:
     showSuccess(mode === 'append' ? 'Días añadidos a la rutina del cliente.' : 'Rutina reemplazada desde la plantilla.');
   };
 
+  const copyClientRoutine = (targetClientId, sourceClientId, mode) => {
+    if (!isFirebaseAdmin || !db[targetClientId] || !db[sourceClientId] || targetClientId === sourceClientId) {
+      showError('No se pudo copiar la rutina. Revisa los clientes seleccionados.');
+      return;
+    }
+    if (mode !== 'replace' && mode !== 'append') {
+      showError('Selecciona si quieres reemplazar la rutina o añadir sus días.');
+      return;
+    }
+
+    const sourceDays = db[sourceClientId]?.workoutData?.days;
+    if (!Array.isArray(sourceDays) || sourceDays.length === 0) {
+      showError('El cliente seleccionado no tiene una rutina para copiar.');
+      return;
+    }
+
+    const copiedDays = cloneWorkoutDays(sourceDays);
+    updateUserInCloud(targetClientId, user => {
+      const currentDays = Array.isArray(user.workoutData?.days) ? user.workoutData.days : [];
+      const days = mode === 'append' ? [...currentDays, ...copiedDays] : copiedDays;
+      return { ...user, workoutData: { ...user.workoutData, days } };
+    });
+    setEditingDayId(null);
+    showSuccess(mode === 'append' ? `${copiedDays.length} días añadidos a la rutina.` : 'Rutina copiada correctamente.');
+  };
+
   const runCreateProfile = async () => {
     if (isCreatingProfile) return;
     const isSelfRegistration = registerMode;
@@ -3160,9 +3213,14 @@ Reglas:
 
   const finishSession = () => { 
     const h = Math.floor(sessionElapsed / 3600), m = Math.floor((sessionElapsed % 3600) / 60);
+    const finishedAt = new Date();
+    const sessionDayKey = toLocalDateKey(finishedAt);
+    const rewardKey = `${currentClientId}:${sessionDayKey}`;
+    const isNewTrainingDay = !isFirebaseAdmin
+      && !!currentClientId
+      && !trainingDateKeys.has(sessionDayKey)
+      && !rewardedTrainingDaysRef.current.has(rewardKey);
     if (!isFirebaseAdmin && currentClientId) {
-      const finishedAt = new Date();
-      const sessionDayKey = toLocalDateKey(new Date());
       const completedSession = {
         id: finishedAt.getTime(),
         dayId: selectedDay?.id ?? null,
@@ -3179,8 +3237,18 @@ Reglas:
         completedSessions: [completedSession, ...(Array.isArray(profile.completedSessions) ? profile.completedSessions : [])].slice(0, 200)
       }));
     }
+    if (isNewTrainingDay) {
+      rewardedTrainingDaysRef.current.add(rewardKey);
+    }
     setShowConfetti(true);
-    showSuccess(`¡COMPLETADO EN ${h>0?h+'h ':''}${m}m! 🎉`);
+    const completedDayCount = trainingDateKeys.size + 1;
+    const newAchievement = isNewTrainingDay ? getWorkoutAchievementAtCount(completedDayCount) : null;
+    const medalMessage = isNewTrainingDay
+      ? newAchievement
+        ? ` 🏅 ¡Medalla ${newAchievement.title} desbloqueada!`
+        : ` 🏅 Medalla del día ganada (${completedDayCount} ${completedDayCount === 1 ? 'día' : 'días'}).`
+      : '';
+    showSuccess(`¡COMPLETADO EN ${h>0?h+'h ':''}${m}m! 🎉${medalMessage}`);
     setSessionStart(null); navigateTo("home"); 
   };
 
@@ -3777,6 +3845,12 @@ Reglas:
                           </span>
                           <BookOpen size={15} className="text-amber-300" />
                         </button>
+                        <ClientRoutineCopier
+                          clients={adminClientEntries}
+                          targetClientId={editingClientId}
+                          targetDays={Array.isArray(db[editingClientId].workoutData?.days) ? db[editingClientId].workoutData.days : []}
+                          onCopy={(sourceClientId, mode) => copyClientRoutine(editingClientId, sourceClientId, mode)}
+                        />
                         {(Array.isArray(db[editingClientId].workoutData?.days) ? db[editingClientId].workoutData.days : []).map((day, index) => (
                           <button
                             key={day.id ?? index}
@@ -4427,6 +4501,7 @@ Reglas:
                   palette={palette}
                 />
                 {streakCount > 0 && <p className="px-2 text-[8px] font-bold opacity-40">Racha actual: {streakCount} {streakCount === 1 ? 'día' : 'días'} · las pausas también forman parte del progreso.</p>}
+                <WorkoutAchievements completedDays={trainingDateKeys.size} palette={palette} />
 
                 <div className="overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900/80 backdrop-blur-md" style={palette ? { backgroundColor: `${palette.card}ee`, borderColor: `${palette.accent}25`, color: palette.text } : undefined}>
                   <div className="space-y-5 p-4">

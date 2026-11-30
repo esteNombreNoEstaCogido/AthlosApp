@@ -55,6 +55,8 @@ export const Toast = ({
   return (
     <div className="animate-in fade-in slide-in-from-top-2 duration-300">
       <div 
+        role={type === 'error' ? 'alert' : 'status'}
+        aria-live={type === 'error' ? 'assertive' : 'polite'}
         className="flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-2xl backdrop-blur-md border border-white/10"
         style={{ backgroundColor: cfg.bg, color: cfg.text }}
       >

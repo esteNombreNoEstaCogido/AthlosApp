@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cloneWorkoutDays, getTemplateRecommendations, inferTrainingLevel } from '../src/utils/workoutTemplates.js';
+import {
+  cloneWorkoutDays,
+  getCopyableClientRoutines,
+  getTemplateRecommendations,
+  inferTrainingLevel,
+} from '../src/utils/workoutTemplates.js';
 
 test('infers an approximate level from common experience answers', () => {
   assert.equal(inferTrainingLevel('4 meses'), 'beginner');
@@ -41,4 +46,15 @@ test('clones workout days with independent exercise data and unique IDs', () => 
   assert.notEqual(copy[0].exercises[0], days[0].exercises[0]);
   copy[0].exercises[0].s = 5;
   assert.equal(days[0].exercises[0].s, 3);
+});
+
+test('lists only other clients with routines as copy sources', () => {
+  const clients = [
+    { id: 'target', profile: { workoutData: { days: [] } } },
+    { id: 'source', profile: { workoutData: { days: [{ id: 1 }] } } },
+    { id: 'empty', profile: { workoutData: { days: [] } } },
+    { id: 'missing', profile: {} },
+  ];
+
+  assert.deepEqual(getCopyableClientRoutines(clients, 'target').map(client => client.id), ['source']);
 });

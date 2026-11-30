@@ -61,8 +61,10 @@ npm run test:exercises
 ### 💪 Training Features
 - **Workout Plans** - Create custom routines per client
 - **Workout Template Library** - Save, tag, filter, preview and assign reusable plans; recommendations use the client's questionnaire
+- **Copy Client Routines** - Preview and copy an existing client's routine to another client, replacing or appending days
 - **Exercise Library** - 50+ predefined exercises with form tips
 - **Progress Tracking** - Weight, reps, volume analytics
+- **Workout Achievements** - Earn one medal per training day, with milestones at 1, 3, 7, 14, 30 and 50 days
 - **Rest Timer** - Rest period management between sets
 - **PDF Reports** - Export workout plans
 - **Session Timer** - Track workout duration
